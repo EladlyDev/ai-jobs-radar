@@ -20,6 +20,7 @@ BASE = 'https://eladlydev.github.io/ai-jobs-radar'
 ACTOR = 'https://apify.com/eladlydev/career-site-jobs-monitor'
 INDEXNOW_KEY = '90876dc02b645b2a15e58546d76dc453'  # public by design: IndexNow verifies it from the site
 COMPANIES: dict[str, str] = json.loads((Path(__file__).parent / 'companies.json').read_text())  # careers page link -> display name
+CHUNK = 40  # companies per Actor run
 OUT = Path(__file__).parent / 'docs'
 CSS = """
 :root{--bg:#f8faf9;--card:#fff;--ink:#17201c;--mut:#5f6b66;--line:#e1e8e4;--acc:#0b8566;--tag:#e6f5f0}
@@ -40,7 +41,7 @@ footer{color:var(--mut);font-size:.85rem;margin-top:2.5em;border-top:1px solid v
 
 
 def fetch() -> list[dict]:
-    body = {'companies': list(COMPANIES), 'includeDescription': False, 'maxJobsPerCompany': 1500, 'monitorName': 'ai-jobs-radar-site', 'maxConcurrency': 10}
+    """Runs the Actor in chunks of companies: one run cannot return more than the account's remaining monthly limit allows."""
     hdr = {'Content-Type': 'application/json', 'Authorization': f"Bearer {os.environ['APIFY_TOKEN']}"}
     api = 'https://api.apify.com/v2'
 
@@ -58,20 +59,27 @@ def fetch() -> list[dict]:
             hdr['Authorization'] = f"Bearer {auth['profiles'][auth['activeProfile']]['token']}"
             with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=120) as r:
                 return json.load(r)
-    run = call(f'{api}/acts/eladlydev~career-site-jobs-monitor/runs?waitForFinish=60', json.dumps(body).encode())['data']
-    for _ in range(40):
-        if run['status'] not in ('READY', 'RUNNING'):
-            break
-        run = call(f"{api}/actor-runs/{run['id']}?waitForFinish=60")['data']
-    if run['status'] != 'SUCCEEDED':
-        raise SystemExit(f"run {run['id']} ended {run['status']}")
-    rows, off = [], 0
-    while True:
-        part = call(f"{api}/datasets/{run['defaultDatasetId']}/items?clean=1&limit=5000&offset={off}")
-        rows += part
-        off += 5000
-        if len(part) < 5000:
-            return rows
+
+    links, rows = list(COMPANIES), []
+    for i in range(0, len(links), CHUNK):
+        body = {'companies': links[i:i + CHUNK], 'includeDescription': False, 'maxJobsPerCompany': 1500, 'monitorName': f'ai-jobs-radar-site-{i // CHUNK}', 'maxConcurrency': 10}
+        run = call(f'{api}/acts/eladlydev~career-site-jobs-monitor/runs?waitForFinish=60', json.dumps(body).encode())['data']
+        for _ in range(40):
+            if run['status'] not in ('READY', 'RUNNING'):
+                break
+            run = call(f"{api}/actor-runs/{run['id']}?waitForFinish=60")['data']
+        if run['status'] != 'SUCCEEDED':
+            raise SystemExit(f"run {run['id']} ended {run['status']}")
+        if 'spending limit' in (run.get('statusMessage') or ''):
+            print(f'WARNING chunk {i // CHUNK}: {run["statusMessage"]}')
+        off = 0
+        while True:
+            part = call(f"{api}/datasets/{run['defaultDatasetId']}/items?clean=1&limit=5000&offset={off}")
+            rows += part
+            off += 5000
+            if len(part) < 5000:
+                break
+    return rows
 
 
 def e(s) -> str:
