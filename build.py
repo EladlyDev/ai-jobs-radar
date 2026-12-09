@@ -78,7 +78,7 @@ def page(path: str, title: str, desc: str, body: str, feed: bool = False) -> Non
 {f'<link rel="alternate" type="application/rss+xml" title="{e(title)}" href="{url}feed.xml">' if feed else ''}<style>{CSS}</style>
 </head><body><main>{body}
 <footer>Independent listing, not affiliated with the companies shown. Jobs come from each company's public careers page and link straight to it; always apply on the company's own page.
-Updated daily with <a href="{ACTOR}">Career Site Jobs Monitor</a> on Apify, by <a href="https://apify.com/eladlydev">EladlyDev</a>. See also: <a href="https://eladlydev.github.io/events-radar/">AI &amp; Tech Events Radar</a>, meetups and hackathons in 24 cities.</footer></main></body></html>"""
+Updated daily with <a href="{ACTOR}">Career Site Jobs Monitor</a> on Apify, by <a href="https://apify.com/eladlydev">EladlyDev</a>. See also: <a href="https://eladlydev.github.io/events-radar/">AI &amp; Tech Events Radar</a>, meetups and hackathons in 24 cities, and <a href="https://eladlydev.github.io/b2b-ads-radar/">B2B Ads Radar</a>, LinkedIn ads from 50 software brands.</footer></main></body></html>"""
     f = OUT / path / 'index.html'
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(doc, encoding='utf-8')
