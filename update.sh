@@ -12,6 +12,7 @@ git -C docs add -A
 git -C docs -c user.name="Mohamed Eladly" -c user.email="EladlyDev@users.noreply.github.com" commit -qm "Site build $(date -u +%F)"
 git -C docs push -q -f https://github.com/EladlyDev/ai-jobs-radar.git gh-pages
 rm -rf docs/.git
+/usr/bin/gh api -X POST repos/EladlyDev/ai-jobs-radar/pages/builds >/dev/null 2>&1 || true   # make sure Pages rebuilds
 # Tell IndexNow search engines (Bing, Yandex, ...) that the pages changed.
 python3 - <<'PY' || true
 import json, urllib.request, re
