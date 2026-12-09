@@ -18,23 +18,7 @@ from pathlib import Path
 BASE = 'https://eladlydev.github.io/ai-jobs-radar'
 ACTOR = 'https://apify.com/eladlydev/career-site-jobs-monitor'
 INDEXNOW_KEY = '90876dc02b645b2a15e58546d76dc453'  # public by design: IndexNow verifies it from the site
-COMPANIES = {  # board link -> display name
-    'https://jobs.ashbyhq.com/openai': 'OpenAI', 'https://boards.greenhouse.io/anthropic': 'Anthropic',
-    'https://jobs.ashbyhq.com/cohere': 'Cohere', 'https://jobs.ashbyhq.com/perplexity': 'Perplexity',
-    'https://jobs.ashbyhq.com/elevenlabs': 'ElevenLabs', 'https://apply.workable.com/huggingface': 'Hugging Face',
-    'https://boards.greenhouse.io/scaleai': 'Scale AI', 'https://jobs.ashbyhq.com/replit': 'Replit',
-    'https://jobs.ashbyhq.com/character': 'Character.AI', 'https://boards.greenhouse.io/togetherai': 'Together AI',
-    'https://jobs.ashbyhq.com/sierra': 'Sierra', 'https://jobs.ashbyhq.com/harvey': 'Harvey',
-    'https://boards.greenhouse.io/gleanwork': 'Glean', 'https://jobs.ashbyhq.com/langchain': 'LangChain',
-    'https://jobs.ashbyhq.com/pinecone': 'Pinecone', 'https://boards.greenhouse.io/figureai': 'Figure',
-    'https://jobs.ashbyhq.com/lovable': 'Lovable', 'https://jobs.ashbyhq.com/suno': 'Suno',
-    'https://jobs.ashbyhq.com/cognition': 'Cognition', 'https://jobs.ashbyhq.com/modal': 'Modal',
-    'https://jobs.ashbyhq.com/baseten': 'Baseten', 'https://jobs.ashbyhq.com/synthesia': 'Synthesia',
-    'https://jobs.ashbyhq.com/writer': 'Writer', 'https://jobs.ashbyhq.com/decagon': 'Decagon',
-    'https://jobs.ashbyhq.com/poolside': 'Poolside', 'https://boards.greenhouse.io/stabilityai': 'Stability AI',
-    'https://jobs.ashbyhq.com/physicalintelligence': 'Physical Intelligence', 'https://jobs.ashbyhq.com/n8n': 'n8n',
-    'https://jobs.ashbyhq.com/supabase': 'Supabase', 'https://jobs.ashbyhq.com/linear': 'Linear',
-}
+COMPANIES: dict[str, str] = json.loads((Path(__file__).parent / 'companies.json').read_text())  # careers page link -> display name
 OUT = Path(__file__).parent / 'docs'
 CSS = """
 :root{--bg:#f8faf9;--card:#fff;--ink:#17201c;--mut:#5f6b66;--line:#e1e8e4;--acc:#0b8566;--tag:#e6f5f0}
@@ -55,12 +39,27 @@ footer{color:var(--mut);font-size:.85rem;margin-top:2.5em;border-top:1px solid v
 
 
 def fetch() -> list[dict]:
-    body = {'companies': list(COMPANIES), 'includeDescription': False, 'maxJobsPerCompany': 1000, 'monitorName': 'ai-jobs-radar-site'}
-    req = urllib.request.Request('https://api.apify.com/v2/acts/eladlydev~career-site-jobs-monitor/run-sync-get-dataset-items?timeout=280',
-                                 data=json.dumps(body).encode(),
-                                 headers={'Content-Type': 'application/json', 'Authorization': f"Bearer {os.environ['APIFY_TOKEN']}"})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        return json.load(r)
+    body = {'companies': list(COMPANIES), 'includeDescription': False, 'maxJobsPerCompany': 1500, 'monitorName': 'ai-jobs-radar-site', 'maxConcurrency': 10}
+    hdr = {'Content-Type': 'application/json', 'Authorization': f"Bearer {os.environ['APIFY_TOKEN']}"}
+    api = 'https://api.apify.com/v2'
+
+    def call(url: str, data: bytes | None = None) -> dict | list:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hdr), timeout=120) as r:
+            return json.load(r)
+    run = call(f'{api}/acts/eladlydev~career-site-jobs-monitor/runs?waitForFinish=60', json.dumps(body).encode())['data']
+    for _ in range(40):
+        if run['status'] not in ('READY', 'RUNNING'):
+            break
+        run = call(f"{api}/actor-runs/{run['id']}?waitForFinish=60")['data']
+    if run['status'] != 'SUCCEEDED':
+        raise SystemExit(f"run {run['id']} ended {run['status']}")
+    rows, off = [], 0
+    while True:
+        part = call(f"{api}/datasets/{run['defaultDatasetId']}/items?clean=1&limit=5000&offset={off}")
+        rows += part
+        off += 5000
+        if len(part) < 5000:
+            return rows
 
 
 def e(s) -> str:
@@ -151,17 +150,17 @@ def main() -> None:
         rss(f'{s}/', f'New jobs at {name}', rs)
         cards.append(f'<li><a href="{s}/">{e(name)}<span>{len(rs)} jobs · {fresh} new this week</span></a></li>')
         urls.append(f'{BASE}/{s}/')
-    body = nav.format('../') + f"""<h1>New AI Company Jobs This Week</h1><p class="lead">{len(week)} jobs posted in the last 7 days at {len(by_co)} AI companies, newest first. Updated {stamp}. <a href="feed.xml">RSS feed</a></p>""" + \
+    body = nav.format('../') + f"""<h1>New AI Company Jobs This Week</h1><p class="lead">{len(week)} jobs posted in the last 7 days at {len(by_co)} AI and tech companies, newest first. Updated {stamp}. <a href="feed.xml">RSS feed</a></p>""" + \
         ''.join(job_html(r, True, today) for r in week[:400]) + cta()
-    page('new/', f'New AI Jobs This Week: {len(week)} Fresh Roles at OpenAI, Anthropic and More', f'{len(week)} jobs posted in the last 7 days at {len(by_co)} AI companies including OpenAI, Anthropic, Perplexity and ElevenLabs. Updated daily.', body, feed=True)
+    page('new/', f'New AI Jobs This Week: {len(week)} Fresh Roles at OpenAI, Anthropic, Stripe and More', f'{len(week)} jobs posted in the last 7 days at {len(by_co)} AI and tech companies including OpenAI, Anthropic, Perplexity and ElevenLabs. Updated daily.', body, feed=True)
     rss('new/', 'New jobs at AI companies', week)
     body = nav.format('../') + f"""<h1>Remote Jobs at AI Companies</h1><p class="lead">{len(remote)} fully remote roles at {len({r['_company'] for r in remote})} AI companies, newest first. Updated {stamp}. <a href="feed.xml">RSS feed</a></p>""" + \
         ''.join(job_html(r, True, today) for r in remote[:400]) + cta()
     page('remote/', f'Remote AI Jobs: {len(remote)} Remote Roles at AI Companies', f'{len(remote)} fully remote jobs at AI companies with location, team and salary range where published. Updated daily.', body, feed=True)
     rss('remote/', 'Remote jobs at AI companies', remote)
-    body = nav.format('') + f"""<h1>AI Jobs Radar</h1><p class="lead">{len(allj):,} open jobs at {len(by_co)} AI companies, read every day from their own careers pages. {len(week)} were posted in the last 7 days; {sum(1 for r in allj if salary(r)):,} show a salary range. Updated {stamp}.</p>
+    body = nav.format('') + f"""<h1>AI Jobs Radar</h1><p class="lead">{len(allj):,} open jobs at {len(by_co)} AI and tech companies, read every day from their own careers pages. {len(week)} were posted in the last 7 days; {sum(1 for r in allj if salary(r)):,} show a salary range. Updated {stamp}.</p>
 <ul class="grid">{''.join(cards)}</ul><h2>Newest jobs</h2>{''.join(job_html(r, True, today) for r in allj[:40])}<p><a href="new/">All jobs posted this week →</a></p>{cta()}"""
-    page('', f'AI Jobs Radar: {len(allj):,} Open Jobs at OpenAI, Anthropic and {len(by_co) - 2} More AI Companies', f'{len(allj):,} open jobs at {len(by_co)} AI companies, with salary ranges and new postings every day. OpenAI, Anthropic, Perplexity, ElevenLabs, Cohere and more.', body)
+    page('', f'AI Jobs Radar: {len(allj):,} Open Jobs at OpenAI, Anthropic and {len(by_co) - 2} More AI and Tech Companies', f'{len(allj):,} open jobs at {len(by_co)} AI and tech companies, with salary ranges and new postings every day. OpenAI, Anthropic, Perplexity, ElevenLabs, Cohere and more.', body)
     (OUT / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
                                      ''.join(f'<url><loc>{u}</loc><lastmod>{today:%Y-%m-%d}</lastmod><changefreq>daily</changefreq></url>' for u in urls) + '</urlset>')
     (OUT / f'{INDEXNOW_KEY}.txt').write_text(INDEXNOW_KEY)

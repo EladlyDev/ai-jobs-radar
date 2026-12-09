@@ -5,8 +5,13 @@ cd "$(dirname "$0")"
 /home/ubuntu/.local/bin/apify api users/me >/dev/null 2>&1   # refreshes the hourly CLI token
 export APIFY_TOKEN=$(python3 -c "import json;d=json.load(open('/home/ubuntu/.apify/auth.json'));print(d['profiles'][d['activeProfile']]['token'])")
 python3 build.py
-git add -A
-git -c user.name="Mohamed Eladly" -c user.email="EladlyDev@users.noreply.github.com" commit -qm "Daily refresh $(date -u +%F)" && git push -q
+# Publish docs/ as a single-commit gh-pages branch (no history, so daily rebuilds do not bloat the repo).
+rm -rf docs/.git
+git -C docs init -q -b gh-pages
+git -C docs add -A
+git -C docs -c user.name="Mohamed Eladly" -c user.email="EladlyDev@users.noreply.github.com" commit -qm "Site build $(date -u +%F)"
+git -C docs push -q -f https://github.com/EladlyDev/ai-jobs-radar.git gh-pages
+rm -rf docs/.git
 # Tell IndexNow search engines (Bing, Yandex, ...) that the pages changed.
 python3 - <<'PY' || true
 import json, urllib.request, re
