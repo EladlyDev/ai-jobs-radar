@@ -1,6 +1,6 @@
 # AI Jobs Radar
 
-Open jobs at 130 AI and tech companies (OpenAI, Anthropic, Perplexity, ElevenLabs, Stripe, Databricks and more), read every day from their own careers pages:
+Open jobs at 220+ AI and tech companies (OpenAI, Anthropic, Perplexity, ElevenLabs, Stripe, Databricks and more), read every day from their own careers pages:
 **https://eladlydev.github.io/ai-jobs-radar/**
 
 - One page per company with every open role, team, location and salary range where published
