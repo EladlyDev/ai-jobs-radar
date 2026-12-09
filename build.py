@@ -10,6 +10,7 @@ import html
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -44,8 +45,19 @@ def fetch() -> list[dict]:
     api = 'https://api.apify.com/v2'
 
     def call(url: str, data: bytes | None = None) -> dict | list:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hdr), timeout=120) as r:
-            return json.load(r)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hdr), timeout=120) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as err:
+            if err.code != 401 or data is not None:
+                raise
+            # The Apify CLI login is an hourly token: let the CLI renew it, then retry this read once.
+            import subprocess
+            subprocess.run(['/home/ubuntu/.local/bin/apify', 'api', 'users/me'], capture_output=True)
+            auth = json.loads(Path('/home/ubuntu/.apify/auth.json').read_text())
+            hdr['Authorization'] = f"Bearer {auth['profiles'][auth['activeProfile']]['token']}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=120) as r:
+                return json.load(r)
     run = call(f'{api}/acts/eladlydev~career-site-jobs-monitor/runs?waitForFinish=60', json.dumps(body).encode())['data']
     for _ in range(40):
         if run['status'] not in ('READY', 'RUNNING'):
