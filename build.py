@@ -12,7 +12,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,6 +20,24 @@ BASE = 'https://eladlydev.github.io/ai-jobs-radar'
 ACTOR = 'https://apify.com/eladlydev/career-site-jobs-monitor'
 INDEXNOW_KEY = '90876dc02b645b2a15e58546d76dc453'  # public by design: IndexNow verifies it from the site
 COMPANIES: dict[str, str] = json.loads((Path(__file__).parent / 'companies.json').read_text())  # careers page link -> display name
+ROLES = [  # (slug, label, title pattern)
+    ('machine-learning-engineer', 'Machine Learning Engineer', r'machine learning|\bml\b|\bmle\b|deep learning'),
+    ('ai-research', 'AI Research', r'research (scientist|engineer)|researcher|applied scientist|member of technical staff'),
+    ('software-engineer', 'Software Engineer', r'software engineer|software developer|\bswe\b|full.?stack|backend engineer|frontend engineer|front.end engineer|back.end engineer'),
+    ('data-scientist', 'Data Scientist', r'data scien'),
+    ('data-engineer', 'Data Engineer', r'data engineer|analytics engineer'),
+    ('product-manager', 'Product Manager', r'product manager|product lead|head of product'),
+    ('product-designer', 'Product Designer', r'product design|ux design|designer'),
+    ('solutions-engineer', 'Solutions Engineer', r'solutions? (engineer|architect)|sales engineer|forward deployed'),
+    ('account-executive', 'Account Executive', r'account executive'),
+    ('customer-success', 'Customer Success', r'customer success'),
+    ('security-engineer', 'Security Engineer', r'security engineer|security analyst|appsec|infosec'),
+    ('devops-sre', 'DevOps and SRE', r'devops|site reliability|\bsre\b|platform engineer|infrastructure engineer'),
+    ('engineering-manager', 'Engineering Manager', r'engineering manager|manager, engineering|director of engineering|head of engineering'),
+    ('recruiter', 'Recruiter', r'recruiter|talent acquisition|sourcer'),
+    ('marketing', 'Marketing', r'marketing'),
+    ('internships', 'Internships', r'\bintern\b|internship|working student|new grad'),
+]
 CHUNK = 40  # companies per Actor run
 OUT = Path(__file__).parent / 'docs'
 CSS = """
@@ -178,8 +196,24 @@ def main() -> None:
         ''.join(job_html(r, True, today) for r in remote[:400]) + cta()
     page('remote/', f'Remote AI Jobs: {len(remote)} Remote Roles at AI Companies', f'{len(remote)} fully remote jobs at AI companies with location, team and salary range where published. Updated daily.', body, feed=True)
     rss('remote/', 'Remote jobs at AI companies', remote)
+    role_links = []
+    for rslug, label, pat in ROLES:
+        rx = re.compile(pat, re.I)
+        rs = [r for r in allj if rx.search(r['title'])]
+        if len(rs) < 20:
+            continue
+        fresh = sum(1 for r in rs if r['_posted'] and r['_posted'] > today - timedelta(days=7))
+        cos = len({r['_company'] for r in rs})
+        top = [c for c, _ in Counter(r['_company'] for r in rs).most_common(3)]
+        noun = label if label.endswith('s') or label in ('Marketing', 'AI Research', 'Customer Success', 'DevOps and SRE') else label + ' Jobs'
+        body = nav.format('../../') + f"""<h1>{e(noun)} at AI and Tech Companies</h1><p class="lead">{len(rs):,} open {e(label.lower())} roles at {cos} companies, {fresh} posted in the last 7 days, newest first. Updated {stamp}. <a href="feed.xml">RSS feed</a></p>""" + \
+            ''.join(job_html(r, True, today) for r in rs[:400]) + cta()
+        page(f'roles/{rslug}/', f'{noun}: {len(rs):,} Open Roles at {top[0]}, {top[1]}, {top[2]} and {cos - 3} More Companies', f'{len(rs):,} open {label.lower()} jobs at {cos} AI and tech companies with location and salary range where published. {fresh} new this week. Updated daily.', body, feed=True)
+        rss(f'roles/{rslug}/', f'New {label.lower()} jobs at AI and tech companies', rs)
+        role_links.append(f'<li><a href="roles/{rslug}/">{e(label)}<span>{len(rs):,} jobs · {fresh} new this week</span></a></li>')
+        urls.append(f'{BASE}/roles/{rslug}/')
     body = nav.format('') + f"""<h1>AI Jobs Radar</h1><p class="lead">{len(allj):,} open jobs at {len(by_co)} AI and tech companies, read every day from their own careers pages. {len(week)} were posted in the last 7 days; {sum(1 for r in allj if salary(r)):,} show a salary range. Updated {stamp}.</p>
-<ul class="grid">{''.join(cards)}</ul><h2>Newest jobs</h2>{''.join(job_html(r, True, today) for r in allj[:40])}<p><a href="new/">All jobs posted this week →</a></p>{cta()}"""
+<h2>Browse by role</h2><ul class="grid">{''.join(role_links)}</ul><h2>Browse by company</h2><ul class="grid">{''.join(cards)}</ul><h2>Newest jobs</h2>{''.join(job_html(r, True, today) for r in allj[:40])}<p><a href="new/">All jobs posted this week →</a></p>{cta()}"""
     page('', f'AI Jobs Radar: {len(allj):,} Open Jobs at OpenAI, Anthropic and {len(by_co) - 2} More AI and Tech Companies', f'{len(allj):,} open jobs at {len(by_co)} AI and tech companies, with salary ranges and new postings every day. OpenAI, Anthropic, Perplexity, ElevenLabs, Cohere and more.', body)
     (OUT / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
                                      ''.join(f'<url><loc>{u}</loc><lastmod>{today:%Y-%m-%d}</lastmod><changefreq>daily</changefreq></url>' for u in urls) + '</urlset>')
